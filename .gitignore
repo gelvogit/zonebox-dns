@@ -1,0 +1,17 @@
+# Your real settings and secrets never go in git (copy the *.example files)
+.env
+.env.*
+!.env.example
+*.xml
+!zones.example.xml
+
+# Zone copies list every host name you have: never in git
+*.zone
+history/
+
+# Runtime
+*.log
+status.json
+__pycache__/
+*.pyc
+.ruff_cache/

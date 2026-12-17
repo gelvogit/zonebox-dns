@@ -1,0 +1,37 @@
+<!--
+  Zonebox config. Copy to zones.xml (or /etc/zonebox/zones.xml), chmod 600, and edit.
+  Secrets (API tokens, TSIG keys, the email login) go in .env, never here: see .env.example.
+  Check it with:  zonebox.py -c zones.xml check
+-->
+<zonebox>
+  <config>
+    <label>MY_SERVER</label>                   <!-- shown in the email subject and heading -->
+    <data_dir>/var/lib/zonebox</data_dir>       <!-- zone copies (root-only); history/ when git is off -->
+    <log_dir>/var/log/zonebox</log_dir>         <!-- zonebox.log + status.json -->
+    <email>always</email>                      <!-- always | on_change | never -->
+    <env_file>/etc/zonebox/.env</env_file>
+    <git>no</git>                              <!-- yes: data_dir is a git repo, one commit per run with changes -->
+    <watch_existing>yes</watch_existing>       <!-- yes: a change to ANY record that already existed is an ALERT -->
+    <tidy_day>sunday</tidy_day>                <!-- the weekly tidy report: a day, daily, or never -->
+    <!-- <resolver>1.1.1.1,8.8.8.8</resolver>      default: the system's (/etc/resolv.conf) -->
+    <!-- <tidy_ports>80,443,25</tidy_ports>         an A record answering on none of these is reported -->
+    <!-- <expiry_warn_days>30</expiry_warn_days> -->
+  </config>
+
+  <!-- Exact copy through the DNS host's API (a read-only token, named here, kept in .env) -->
+  <zone name="example.com" source="api" provider="linode" token="LINODE_TOKEN">
+    <ignore>dyn-home</ignore>                <!-- changes every day on purpose: leave it out -->
+  </zone>
+
+  <!-- Exact copy by zone transfer: the DNS host allows this server's IP, or gives you a TSIG key -->
+  <zone name="example.org" source="axfr" server="ns1.dnshost.example" tsig="EXAMPLE_ORG_TSIG"/>
+
+  <!-- No API or zone transfer: look names up one by one. Seed it once from an export you have:
+         zonebox.py seed example.net -f export.zone
+       Certificate logs (crt.sh) find new names; <name> adds your own; <watch> marks a name as a working host
+       even when watch_existing is no. -->
+  <zone name="example.net" source="probe" discover="crtsh">
+    <name>intranet</name>
+    <watch>vpn</watch>
+  </zone>
+</zonebox>
