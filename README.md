@@ -16,7 +16,9 @@ record that was working changes or the domain itself moves, and every copy is a 
 Same family as [Shoebox](https://gelvogit.github.io/shoebox-backup/) and
 [Tickbox](https://gelvogit.github.io/tickbox-runner/).
 
-> Status: **0.1**, being proven on a real server. See [DESIGN.md](DESIGN.md) for the design and decisions.
+Website: https://gelvogit.github.io/zonebox-dns/
+
+> Status: **0.1**, in nightly use on a production server. See [DESIGN.md](DESIGN.md) for the design and decisions.
 
 ## Quick start
 

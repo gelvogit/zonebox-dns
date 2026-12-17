@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zonebox DNS</title>
+<meta name="description" content="Nightly DNS zone copies, compared with the night before: one email says what changed and raises an ALERT when a working record changes or the domain itself moves. One Python file, no dependencies.">
+<meta property="og:title" content="Zonebox">
+<meta property="og:description" content="Copies your DNS zones every night, tells you what changed, and raises an ALERT when a working record changes or the domain itself moves.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://gelvogit.github.io/zonebox-dns/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='25' rx='4' fill='%23b58a5a'/%3E%3Crect x='3' y='3' width='26' height='24' rx='4' fill='%232f6f5e'/%3E%3Cg fill='%23fff'%3E%3Crect x='8' y='9' width='16' height='2.6' rx='1.3'/%3E%3Crect x='8' y='14' width='11' height='2.6' rx='1.3'/%3E%3Crect x='8' y='19' width='14' height='2.6' rx='1.3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one 1080px column. Hero splits pitch | terminal; sections are separated by space and hairlines,
+   with cards only where a thing is a separate object (the nightly steps, the two fit lists). Shared with the Shoebox and Tickbox pages. */
+:root {
+  --bg: #f5f7f9;
+  --surface: #ffffff;
+  --ink: #16202a;
+  --muted: #566272;
+  --line: #dce2e8;
+  --accent: #2f6f5e;
+  --accent-soft: #e3efea;
+  --on-accent: #ffffff;
+  --kraft: #b58a5a;
+  --term-bg: #0f171f;
+  --term-fg: #d5dee8;
+  --term-dim: #7f8c9a;
+  --term-ok: #7cc9a9;
+  --term-key: #e0b37f;
+  --term-alert: #f08a7c;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141a; --surface: #161d25; --ink: #e5eaf0; --muted: #9ba7b5; --line: #27313c;
+    --accent: #62b89e; --accent-soft: #18302a; --on-accent: #0b1411; --kraft: #c9a073;
+    --term-bg: #0a1015; --term-fg: #d5dee8; --term-dim: #7f8c9a; --term-ok: #7cc9a9; --term-key: #e0b37f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141a; --surface: #161d25; --ink: #e5eaf0; --muted: #9ba7b5; --line: #27313c;
+  --accent: #62b89e; --accent-soft: #18302a; --on-accent: #0b1411; --kraft: #c9a073;
+  --term-bg: #0a1015; --term-fg: #d5dee8; --term-dim: #7f8c9a; --term-ok: #7cc9a9; --term-key: #e0b37f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code, pre { font-family: var(--mono); }
+h1, h2, h3 { font-family: var(--display); line-height: 1.15; text-wrap: balance; margin: 0; }
+p { margin: 0; }
+
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
+
+/* header */
+.top { border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 19px/1 var(--display); color: var(--ink); text-decoration: none; }
+.brand svg { width: 26px; height: 26px; flex: none; }
+.nav { display: flex; gap: 20px; flex-wrap: wrap; }
+.nav a { color: var(--muted); text-decoration: none; font-weight: 500; font-size: 15px; }
+.nav a:hover { color: var(--ink); }
+
+/* hero */
+.hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; padding-block: 64px 56px; }
+.hero > .wrap > * { min-width: 0; }
+.eyebrow { font: 500 13px/1 var(--mono); letter-spacing: .04em; color: var(--accent); margin-bottom: 18px; }
+.hero h1 { font-size: clamp(36px, 5.2vw, 56px); font-weight: 700; letter-spacing: -.02em; }
+.lede { margin-top: 20px; font-size: 18px; color: var(--muted); max-width: 34em; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 8px; font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--surface); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn:hover { filter: brightness(1.06); }
+.facts { display: flex; gap: 8px 22px; flex-wrap: wrap; margin-top: 26px; color: var(--muted); font-size: 14px; }
+.facts span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--kraft); margin-right: 8px; vertical-align: 2px; }
+
+/* terminal */
+.term { background: var(--term-bg); color: var(--term-fg); border-radius: 12px; box-shadow: 0 18px 40px -24px rgba(10, 20, 30, .55); overflow: hidden; }
+.term-bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.16); }
+.term-bar b { margin-left: 8px; font: 400 12px/1 var(--mono); color: var(--term-dim); }
+.term pre { margin: 0; padding: 16px 18px 18px; font-size: 12.5px; line-height: 1.7; overflow-x: auto; }
+.term .p { color: var(--term-dim); }
+.term .k { color: var(--term-key); }
+.term .ok { color: var(--term-ok); }
+.term .al { color: var(--term-alert); font-weight: 500; }
+
+/* sections */
+section { border-top: 1px solid var(--line); }
+section > .wrap { padding-block: 64px; }
+.head { max-width: 640px; margin-bottom: 36px; }
+.head h2 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 600; letter-spacing: -.01em; }
+.head p { margin-top: 12px; color: var(--muted); font-size: 17px; }
+
+.features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; }
+.feature h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.feature p { color: var(--muted); font-size: 15.5px; }
+.feature code { font-size: 13.5px; color: var(--ink); }
+
+.night { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; counter-reset: s; }
+.night li { counter-increment: s; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 16px 18px; }
+.night li::before { content: counter(s); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 13px/1 var(--mono); margin-bottom: 12px; }
+.night strong { display: block; font-family: var(--display); font-size: 16px; margin-bottom: 4px; }
+.night span { color: var(--muted); font-size: 14px; line-height: 1.5; display: block; }
+
+/* quick start */
+.steps { display: grid; gap: 28px; }
+.step { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+.step h3 { font-size: 18px; font-weight: 600; }
+.step p { color: var(--muted); font-size: 15px; margin-top: 6px; }
+.code { position: relative; background: var(--term-bg); color: var(--term-fg); border-radius: 10px; min-width: 0; }
+.code pre { margin: 0; padding: 16px 18px; padding-right: 76px; font-size: 13px; line-height: 1.65; overflow-x: auto; }
+.code .p { color: var(--term-dim); }
+.code .k { color: var(--term-key); }
+.copy { position: absolute; top: 10px; right: 10px; font: 500 12px/1 var(--body); color: var(--term-fg); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.copy:hover { background: rgba(255,255,255,.14); }
+
+/* files */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.names { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.names td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.names td:first-child { font-family: var(--mono); font-size: 13px; color: var(--accent); white-space: nowrap; padding-right: 18px; }
+.names td:last-child { color: var(--muted); }
+.subhead { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+.note { margin-top: 16px; color: var(--muted); font-size: 15px; }
+
+/* fit */
+.fit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.fit div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+.fit h3 { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+.fit ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--muted); font-size: 15.5px; }
+.fit li::marker { color: var(--kraft); }
+
+/* docs links */
+.docs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 24px; }
+.docs a { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); font-weight: 500; }
+.docs a:hover { color: var(--accent); }
+.docs small { display: block; color: var(--muted); font-weight: 400; font-size: 13.5px; }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 28px; color: var(--muted); font-size: 14px; }
+footer a { color: var(--muted); }
+
+@media (max-width: 920px) {
+  .hero .wrap { grid-template-columns: 1fr; gap: 36px; padding-block: 44px; }
+  .night { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .docs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .features, .split, .fit { grid-template-columns: 1fr; }
+  .step { grid-template-columns: 1fr; gap: 12px; }
+  .night { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  section > .wrap { padding-block: 48px; }
+  .nav a.hide-sm { display: none; }
+}
+@media (max-width: 420px) {
+  .night, .docs { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="25" rx="4" fill="var(--kraft)"/><rect x="3" y="3" width="26" height="24" rx="4" fill="var(--accent)"/><g fill="var(--surface)"><rect x="8" y="9" width="16" height="2.6" rx="1.3"/><rect x="8" y="14" width="11" height="2.6" rx="1.3"/><rect x="8" y="19" width="14" height="2.6" rx="1.3"/></g></svg>
+      Zonebox
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a class="hide-sm" href="#how">How it works</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/gelvogit/zonebox-dns#zonesxml">Docs</a>
+      <a href="https://github.com/gelvogit/zonebox-dns">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Open source &middot; MIT &middot; v0.1.0</p>
+        <h1>Know when your DNS changes.</h1>
+        <p class="lede">Zonebox copies your DNS zones every night and compares them with the night before. One email
+          says what changed, and raises an <strong>ALERT</strong> when a record that was working changes or the
+          domain itself moves. Every copy is a zone file you can restore from.</p>
+        <div class="actions">
+          <a class="btn primary" href="#start">Get started</a>
+          <a class="btn" href="https://github.com/gelvogit/zonebox-dns">View on GitHub</a>
+        </div>
+        <div class="facts">
+          <span>One Python file</span><span>No dependencies</span><span>Read-only</span><span>Linux, macOS, Windows</span>
+        </div>
+      </div>
+      <div class="term" role="img" aria-label="A terminal showing a Zonebox run: two zones unchanged, one with a new name, one with an alert">
+        <div class="term-bar"><i></i><i></i><i></i><b>root@myserver</b></div>
+<pre><span class="p">$</span> zonebox run
+00:30:01 ===== zonebox 0.1.0 start (MYSERVER)
+00:30:04 <span class="ok">OK</span>     example.com.: 42 records, no changes (3s)
+00:30:06 <span class="k">CHANGE</span> example.org.: 18 records, 1 NEW (2s)
+00:30:19 <span class="al">ALERT</span>  example.net.: 23 records, 1 ALERT (13s)
+00:30:21 <span class="ok">OK</span>     example.dev.: 9 records, no changes (2s)
+00:30:21 ===== done: 4 zones, 2 changes, 1 alerts, 0 errors
+
+<span class="p"># in the email</span>
+<span class="al">ALERT</span>  mail.example.net. A
+       was <span class="k">192.0.2.10</span>   now <span class="k">203.0.113.77</span></pre>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>Three questions, answered every morning</h2>
+        <p>What changed, have I been hijacked, and what can be cleaned up.</p>
+      </div>
+      <div class="features">
+        <div class="feature"><h3>What changed?</h3><p>Every added, removed or changed record, with a dated history or a git log, so you can see what other admins, your DNS host or an attacker did.</p></div>
+        <div class="feature"><h3>Have I been hijacked?</h3><p>Checks the domain at its registry every night: the name servers the <code>.com</code> servers point to, DNSSEC, the registrar and the expiry date.</p></div>
+        <div class="feature"><h3>What is dead wood?</h3><p>A weekly tidy report: names pointing at deleted cloud resources (subdomain takeover), records pointing at nothing, SPF over its limit, no DMARC.</p></div>
+        <div class="feature"><h3>Alerts that mean something</h3><p>A change to a record that already worked is an <strong>ALERT</strong>. A new name is only a note. TTLs and certificate challenges stay out of the way.</p></div>
+        <div class="feature"><h3>A backup you can restore</h3><p>Each copy is a standard zone file. Import it at any DNS host, or hand it to whoever runs the zone. Earlier versions are kept.</p></div>
+        <div class="feature"><h3>Read-only, careful with secrets</h3><p>No code writes to a DNS host. Tokens and keys live in <code>.env</code>, and Zonebox refuses a config that other users can change.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="head">
+        <h2>What happens each night</h2>
+        <p>Cron starts Zonebox once. For each zone it does this, in order.</p>
+      </div>
+      <ol class="night">
+        <li><strong>Read</strong><span>Every record, from the DNS host's API, a zone transfer, or name by name.</span></li>
+        <li><strong>Registry</strong><span>Asks the registry who runs the domain: name servers, DNSSEC, expiry.</span></li>
+        <li><strong>Compare</strong><span>Against last night's copy: added, removed and changed records.</span></li>
+        <li><strong>Grade</strong><span>ALERT, CHANGE, NEW or WARN, by what the record does.</span></li>
+        <li><strong>Save</strong><span>A zone file per zone, with history or one git commit per change.</span></li>
+        <li><strong>Report</strong><span>You get one email, and monitoring gets <code>status.json</code>.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>Three ways to read a zone</h2>
+        <p>DNS has no "list every record" question that works on the open internet, so each zone says how to read it.</p>
+      </div>
+      <div class="split">
+        <div class="code"><pre>&lt;zone name="example.com" source="<span class="k">api</span>"
+      provider="linode" token="LINODE_TOKEN"/&gt;
+
+&lt;zone name="example.org" source="<span class="k">axfr</span>"
+      server="ns1.dnshost.example"
+      tsig="EXAMPLE_ORG_TSIG"/&gt;
+
+&lt;zone name="example.net" source="<span class="k">probe</span>"&gt;
+  &lt;name&gt;intranet&lt;/name&gt;
+&lt;/zone&gt;</pre></div>
+        <div>
+          <table class="names">
+            <tr><td>api</td><td>The DNS host's API, with a read-only token. Exact and complete. Linode today</td></tr>
+            <tr><td>axfr</td><td>A zone transfer, the way secondary name servers copy a zone, with an optional TSIG key. Exact and complete</td></tr>
+            <tr><td>probe</td><td>No API or transfer: looks names up one by one, straight from the zone's own name servers</td></tr>
+          </table>
+          <p class="note">A probe zone learns names from an export you already have (<code>zonebox seed</code>), about 90 common names, certificate logs and your own list. Its copy is marked partial. <a href="https://github.com/gelvogit/zonebox-dns#where-the-records-come-from">More on sources</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <div class="head">
+        <h2>Get started in four steps</h2>
+        <p>About ten minutes with Python 3.8 or newer. The <a href="https://github.com/gelvogit/zonebox-dns#readme">README</a> covers every option.</p>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <div><h3>1. Install</h3><p>Clone it and copy the two example files.</p></div>
+          <div class="code"><button class="copy" type="button">Copy</button><pre>sudo git clone https://github.com/gelvogit/zonebox-dns.git /opt/zonebox
+sudo ln -s /opt/zonebox/zonebox.py /usr/local/bin/zonebox
+sudo install -d -m 700 /etc/zonebox
+sudo install -m 600 /opt/zonebox/zones.example.xml /etc/zonebox/zones.xml
+sudo install -m 600 /opt/zonebox/.env.example /etc/zonebox/.env</pre></div>
+        </div>
+        <div class="step">
+          <div><h3>2. List your zones</h3><p>One <code>&lt;zone&gt;</code> per domain in <code>zones.xml</code>, each with its source.</p></div>
+          <div class="code"><button class="copy" type="button">Copy</button><pre>&lt;zone name="example.com" source="api" provider="linode" token="LINODE_TOKEN"/&gt;
+
+&lt;zone name="example.net" source="probe"&gt;
+  &lt;name&gt;intranet&lt;/name&gt;        <span class="p">&lt;!-- also look this name up --&gt;</span>
+  &lt;ignore&gt;dyn-home&lt;/ignore&gt;    <span class="p">&lt;!-- changes on purpose --&gt;</span>
+&lt;/zone&gt;</pre></div>
+        </div>
+        <div class="step">
+          <div><h3>3. Add the secrets</h3><p>Read-only API tokens, TSIG keys and your SMTP login go in <code>.env</code>, never in <code>zones.xml</code>.</p></div>
+          <div class="code"><button class="copy" type="button">Copy</button><pre>sudo nano /etc/zonebox/.env     <span class="p"># LINODE_TOKEN, SMTP_HOST, EMAIL_TO ...</span>
+sudo zonebox test-email</pre></div>
+        </div>
+        <div class="step">
+          <div><h3>4. Check, run, schedule</h3><p>Fix any <code>PROBLEM</code> lines, take the first copy, then add the cron line.</p></div>
+          <div class="code"><button class="copy" type="button">Copy</button><pre>sudo zonebox check
+sudo zonebox run
+
+<span class="p"># root's crontab: every night at 00:30</span>
+30 0 * * * /opt/zonebox/zonebox.py run -q</pre></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>What counts as an ALERT</h2>
+        <p>The real alarm is a change to something that already worked. Everything else is graded lower, so the email stays worth reading.</p>
+      </div>
+      <div class="split">
+        <div>
+          <table class="names">
+            <tr><td>ALERT</td><td>A record that existed changed or was removed. The registry name servers or registrar changed, DNSSEC was turned off, or the domain is no longer registered</td></tr>
+            <tr><td>CHANGE</td><td>Other edits: TTLs, verification records, certificate challenges, DNSSEC key rollovers</td></tr>
+            <tr><td>NEW</td><td>A name that wasn't there before</td></tr>
+            <tr><td>WARN</td><td>Worth a look: expiry within 30 days, a registry hold, name servers that disagree</td></tr>
+          </table>
+        </div>
+        <div class="term" role="img" aria-label="The files in the Zonebox data folder">
+          <div class="term-bar"><i></i><i></i><i></i><b>/var/lib/zonebox</b></div>
+<pre>zones/
+  <span class="k">example.com</span>.zone
+  <span class="k">example.org</span>.zone
+history/
+  example.com/
+    2026-12-16-0030.zone
+    2026-12-17-0030.zone
+state/
+
+<span class="p"># /var/log/zonebox</span>
+zonebox.log
+status.json</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head"><h2>Is it right for you?</h2></div>
+      <div class="fit">
+        <div>
+          <h3>A good fit</h3>
+          <ul>
+            <li>A handful of domains that other people can also edit</li>
+            <li>Wanting to know the morning after a record changed, not when mail stops</li>
+            <li>A copy of every zone you could restore from, with its history</li>
+            <li>Finding old records that point at things you deleted</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Look elsewhere if you need</h3>
+          <ul>
+            <li>Alerts within minutes: Zonebox runs once a night</li>
+            <li>Something that changes DNS or keeps two hosts in sync</li>
+            <li>An API source other than Linode (use <code>axfr</code> or <code>probe</code>)</li>
+            <li>A web dashboard</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head"><h2>Documentation</h2></div>
+      <div class="docs">
+        <a href="https://github.com/gelvogit/zonebox-dns#quick-start">Quick start<small>Install and first run</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#where-the-records-come-from">Sources<small>api, axfr and probe</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#what-counts-as-an-alert">Alert levels<small>ALERT, CHANGE, NEW, WARN</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#commands">Commands<small>run, check, seed, discover, show</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#zonesxml">zones.xml<small>Every option explained</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#restoring">Restoring<small>Using a saved zone file</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns#security">Security<small>Read-only, permissions, secrets</small></a>
+        <a href="https://github.com/gelvogit/zonebox-dns/blob/main/CHANGELOG.md">Changelog<small>What changed in each version</small></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Zonebox is open source under the <a href="https://github.com/gelvogit/zonebox-dns/blob/main/LICENSE">MIT license</a>. Sibling of <a href="https://gelvogit.github.io/shoebox-backup/">Shoebox</a> and <a href="https://gelvogit.github.io/tickbox-runner/">Tickbox</a>.</span>
+    <span><a href="https://github.com/gelvogit/zonebox-dns">GitHub</a> &middot; <a href="https://github.com/gelvogit/zonebox-dns/issues">Issues</a> &middot; <a href="https://github.com/gelvogit/zonebox-dns/blob/main/SECURITY.md">Security</a></span>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll(".copy").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var pre = btn.parentElement.querySelector("pre");
+    var text = pre.innerText.replace(/[ \t]+#.*$/gm, "").replace(/\s+$/, "");
+    function done(label) { btn.textContent = label; setTimeout(function () { btn.textContent = "Copy"; }, 1600); }
+    function select() {
+      var r = document.createRange(); r.selectNodeContents(pre);
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); done("Selected");
+    }
+    try {
+      navigator.clipboard.writeText(text).then(function () { done("Copied"); }, select);
+    } catch (e) { select(); }
+  });
+});
+</script>
+</body>
+</html>
